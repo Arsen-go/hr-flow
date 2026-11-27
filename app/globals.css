@@ -1,0 +1,26 @@
+@import "tailwindcss";
+
+:root {
+  --background: #f7f9fc;
+  --foreground: #14213d;
+  --muted: #667085;
+  --primary: #2563eb;
+  --border: #e5eaf1;
+  --card: #ffffff;
+}
+
+* { border-color: var(--border); }
+html { scroll-behavior: smooth; }
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 16px;
+  margin: 0;
+}
+button, a, input, textarea, select { transition: border-color .18s ease, background-color .18s ease, color .18s ease, box-shadow .18s ease; }
+button, a { -webkit-tap-highlight-color: transparent; }
+::selection { background: #dbeafe; color: #1e3a8a; }
+
+@keyframes progress { from { width: 5%; } to { width: 72%; } }
+.animate-progress { animation: progress 1.2s ease-out both; }

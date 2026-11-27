@@ -1,0 +1,238 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum CompanyRole {
+  OWNER
+  ADMIN
+  RECRUITER
+}
+
+enum ProjectStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum ResumeProcessingStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum ApplicationSource {
+  MANUAL_UPLOAD
+  GMAIL
+}
+
+enum AIProcessingStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum ApplicationAnalysisStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  OUTDATED
+}
+
+model User {
+  id              String             @id @default(uuid()) @db.Uuid
+  name            String
+  email           String             @unique
+  passwordHash    String
+  createdAt       DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime           @updatedAt @db.Timestamptz(6)
+  memberships     CompanyMember[]
+  createdProjects ScreeningProject[] @relation("ProjectCreator")
+}
+
+model Company {
+  id        String             @id @default(uuid()) @db.Uuid
+  name      String
+  website   String?
+  industry  String?
+  country   String?
+  timezone  String             @default("UTC")
+  aiExternalEnabled Boolean @default(false)
+  createdAt DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime           @updatedAt @db.Timestamptz(6)
+  members   CompanyMember[]
+  projects  ScreeningProject[]
+  candidates Candidate[]
+  resumes Resume[]
+  applications Application[]
+  resumeExtractions ResumeExtraction[]
+  applicationAnalyses ApplicationAnalysis[]
+  aiUsage AIUsage[]
+}
+
+model CompanyMember {
+  id        String      @id @default(uuid()) @db.Uuid
+  userId    String      @db.Uuid
+  companyId String      @db.Uuid
+  role      CompanyRole
+  createdAt DateTime    @default(now()) @db.Timestamptz(6)
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company   Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, companyId])
+  @@index([companyId, role])
+}
+
+model ScreeningProject {
+  id                      String        @id @default(uuid()) @db.Uuid
+  companyId               String        @db.Uuid
+  createdById             String        @db.Uuid
+  name                    String
+  jobTitle                String
+  jobDescription          String
+  requiredQualifications  Json          @default("[]")
+  preferredQualifications Json          @default("[]")
+  status                  ProjectStatus @default(ACTIVE)
+  createdAt               DateTime      @default(now()) @db.Timestamptz(6)
+  updatedAt               DateTime      @updatedAt @db.Timestamptz(6)
+  company                 Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdBy               User          @relation("ProjectCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  applications            Application[]
+
+  @@unique([id, companyId])
+  @@index([companyId, status, updatedAt])
+  @@index([createdById])
+}
+
+model Candidate {
+  id           String        @id @default(uuid()) @db.Uuid
+  companyId    String        @db.Uuid
+  fullName     String?
+  email        String?
+  phone        String?
+  createdAt    DateTime      @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime      @updatedAt @db.Timestamptz(6)
+  company      Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  resumes      Resume[]
+  applications Application[]
+
+  @@unique([id, companyId])
+  @@index([companyId, createdAt])
+}
+
+model Resume {
+  id               String                 @id @default(uuid()) @db.Uuid
+  companyId        String                 @db.Uuid
+  candidateId      String?                @db.Uuid
+  originalFileName String
+  storageKey       String                 @unique
+  mimeType         String
+  fileSize         Int
+  fileHash         String                 @db.Char(64)
+  extractedText    String?
+  processingStatus ResumeProcessingStatus @default(PENDING)
+  processingError  String?
+  processedAt      DateTime?              @db.Timestamptz(6)
+  createdAt        DateTime               @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime               @updatedAt @db.Timestamptz(6)
+  company          Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  candidate        Candidate?             @relation(fields: [candidateId, companyId], references: [id, companyId], onDelete: Restrict)
+  applications     Application[]
+  extraction       ResumeExtraction?
+
+  @@unique([id, companyId])
+  @@unique([companyId, fileHash])
+  @@index([companyId, processingStatus, createdAt])
+  @@index([candidateId])
+}
+
+model Application {
+  id                 String            @id @default(uuid()) @db.Uuid
+  companyId          String            @db.Uuid
+  screeningProjectId String            @db.Uuid
+  candidateId        String?           @db.Uuid
+  resumeId           String            @db.Uuid
+  source             ApplicationSource
+  createdAt          DateTime          @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime          @updatedAt @db.Timestamptz(6)
+  company            Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  screeningProject   ScreeningProject  @relation(fields: [screeningProjectId, companyId], references: [id, companyId], onDelete: Restrict)
+  candidate          Candidate?        @relation(fields: [candidateId, companyId], references: [id, companyId], onDelete: Restrict)
+  resume             Resume            @relation(fields: [resumeId, companyId], references: [id, companyId], onDelete: Restrict)
+  analysis           ApplicationAnalysis?
+
+  @@unique([screeningProjectId, resumeId])
+  @@unique([id, companyId])
+  @@index([companyId, screeningProjectId, createdAt])
+  @@index([companyId, candidateId])
+  @@index([companyId, resumeId])
+}
+
+model ResumeExtraction {
+  id           String             @id @default(uuid()) @db.Uuid
+  companyId    String             @db.Uuid
+  resumeId     String             @unique @db.Uuid
+  structuredData Json?
+  status       AIProcessingStatus @default(PENDING)
+  provider     String
+  model        String
+  promptVersion String
+  generation   Int                @default(0)
+  errorMessage String?
+  processedAt  DateTime?          @db.Timestamptz(6)
+  createdAt    DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime           @updatedAt @db.Timestamptz(6)
+  company      Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  resume       Resume             @relation(fields: [resumeId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@index([companyId, status, createdAt])
+  @@unique([resumeId, companyId])
+}
+
+model ApplicationAnalysis {
+  id                     String                    @id @default(uuid()) @db.Uuid
+  companyId              String                    @db.Uuid
+  applicationId          String                    @unique @db.Uuid
+  requirementsHash       String                    @db.Char(64)
+  requirementResults     Json?
+  professionalSummary    String                    @default("")
+  relevantExperience     Json?
+  clarificationQuestions Json?
+  interviewQuestions     Json?
+  status                 ApplicationAnalysisStatus @default(PENDING)
+  provider               String
+  model                  String
+  promptVersion          String
+  generation             Int                       @default(0)
+  errorMessage           String?
+  processedAt            DateTime?                 @db.Timestamptz(6)
+  createdAt              DateTime                  @default(now()) @db.Timestamptz(6)
+  updatedAt              DateTime                  @updatedAt @db.Timestamptz(6)
+  company                Company                   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  application            Application               @relation(fields: [applicationId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@index([companyId, status, createdAt])
+  @@index([companyId, requirementsHash])
+  @@unique([applicationId, companyId])
+}
+
+model AIUsage {
+  id            String   @id @default(uuid()) @db.Uuid
+  companyId     String   @db.Uuid
+  operationType String
+  provider      String
+  model         String
+  inputTokens   Int
+  outputTokens  Int
+  requestStatus String
+  createdAt     DateTime @default(now()) @db.Timestamptz(6)
+  company       Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@index([companyId, createdAt])
+}

@@ -1,0 +1,13 @@
+node_modules
+.next
+out
+.env*
+!.env.example
+npm-debug.log*
+generated/prisma
+.private-uploads/
+.aws/
+.codex/
+.agents/
+.codebase-memory/
+tsconfig.tsbuildinfo
