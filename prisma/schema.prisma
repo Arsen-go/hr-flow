@@ -45,6 +45,29 @@ enum ApplicationAnalysisStatus {
   OUTDATED
 }
 
+enum GmailConnectionStatus {
+  CONNECTED
+  REAUTH_REQUIRED
+  ERROR
+  DISCONNECTED
+}
+
+enum GmailSyncStatus {
+  IDLE
+  SYNCING
+  FAILED
+}
+
+enum IncomingAssignmentStatus {
+  PENDING
+  PROCESSING
+  AUTO_ASSIGNED
+  NEEDS_REVIEW
+  MANUALLY_ASSIGNED
+  FAILED
+  IGNORED
+}
+
 model User {
   id              String             @id @default(uuid()) @db.Uuid
   name            String
@@ -57,23 +80,28 @@ model User {
 }
 
 model Company {
-  id        String             @id @default(uuid()) @db.Uuid
-  name      String
-  website   String?
-  industry  String?
-  country   String?
-  timezone  String             @default("UTC")
-  aiExternalEnabled Boolean @default(false)
-  createdAt DateTime           @default(now()) @db.Timestamptz(6)
-  updatedAt DateTime           @updatedAt @db.Timestamptz(6)
-  members   CompanyMember[]
-  projects  ScreeningProject[]
-  candidates Candidate[]
-  resumes Resume[]
-  applications Application[]
-  resumeExtractions ResumeExtraction[]
+  id                  String                @id @default(uuid()) @db.Uuid
+  name                String
+  website             String?
+  industry            String?
+  country             String?
+  timezone            String                @default("UTC")
+  aiExternalEnabled   Boolean               @default(false)
+  createdAt           DateTime              @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime              @updatedAt @db.Timestamptz(6)
+  members             CompanyMember[]
+  projects            ScreeningProject[]
+  candidates          Candidate[]
+  resumes             Resume[]
+  applications        Application[]
+  resumeExtractions   ResumeExtraction[]
   applicationAnalyses ApplicationAnalysis[]
-  aiUsage AIUsage[]
+  aiUsage             AIUsage[]
+  gmailConnections    GmailConnection[]
+  incomingEmails      IncomingEmail[]
+  incomingAttachments IncomingAttachment[]
+  projectRoutingRules ProjectRoutingRule[]
+  autoAnalyzeIncoming Boolean               @default(false)
 }
 
 model CompanyMember {
@@ -90,20 +118,22 @@ model CompanyMember {
 }
 
 model ScreeningProject {
-  id                      String        @id @default(uuid()) @db.Uuid
-  companyId               String        @db.Uuid
-  createdById             String        @db.Uuid
+  id                      String               @id @default(uuid()) @db.Uuid
+  companyId               String               @db.Uuid
+  createdById             String               @db.Uuid
   name                    String
   jobTitle                String
   jobDescription          String
-  requiredQualifications  Json          @default("[]")
-  preferredQualifications Json          @default("[]")
-  status                  ProjectStatus @default(ACTIVE)
-  createdAt               DateTime      @default(now()) @db.Timestamptz(6)
-  updatedAt               DateTime      @updatedAt @db.Timestamptz(6)
-  company                 Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  createdBy               User          @relation("ProjectCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  requiredQualifications  Json                 @default("[]")
+  preferredQualifications Json                 @default("[]")
+  status                  ProjectStatus        @default(ACTIVE)
+  createdAt               DateTime             @default(now()) @db.Timestamptz(6)
+  updatedAt               DateTime             @updatedAt @db.Timestamptz(6)
+  company                 Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdBy               User                 @relation("ProjectCreator", fields: [createdById], references: [id], onDelete: Restrict)
   applications            Application[]
+  routingRules            ProjectRoutingRule[]
+  incomingAttachments     IncomingAttachment[]
 
   @@unique([id, companyId])
   @@index([companyId, status, updatedAt])
@@ -127,24 +157,25 @@ model Candidate {
 }
 
 model Resume {
-  id               String                 @id @default(uuid()) @db.Uuid
-  companyId        String                 @db.Uuid
-  candidateId      String?                @db.Uuid
-  originalFileName String
-  storageKey       String                 @unique
-  mimeType         String
-  fileSize         Int
-  fileHash         String                 @db.Char(64)
-  extractedText    String?
-  processingStatus ResumeProcessingStatus @default(PENDING)
-  processingError  String?
-  processedAt      DateTime?              @db.Timestamptz(6)
-  createdAt        DateTime               @default(now()) @db.Timestamptz(6)
-  updatedAt        DateTime               @updatedAt @db.Timestamptz(6)
-  company          Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  candidate        Candidate?             @relation(fields: [candidateId, companyId], references: [id, companyId], onDelete: Restrict)
-  applications     Application[]
-  extraction       ResumeExtraction?
+  id                  String                 @id @default(uuid()) @db.Uuid
+  companyId           String                 @db.Uuid
+  candidateId         String?                @db.Uuid
+  originalFileName    String
+  storageKey          String                 @unique
+  mimeType            String
+  fileSize            Int
+  fileHash            String                 @db.Char(64)
+  extractedText       String?
+  processingStatus    ResumeProcessingStatus @default(PENDING)
+  processingError     String?
+  processedAt         DateTime?              @db.Timestamptz(6)
+  createdAt           DateTime               @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime               @updatedAt @db.Timestamptz(6)
+  company             Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  candidate           Candidate?             @relation(fields: [candidateId, companyId], references: [id, companyId], onDelete: Restrict)
+  applications        Application[]
+  extraction          ResumeExtraction?
+  incomingAttachments IncomingAttachment[]
 
   @@unique([id, companyId])
   @@unique([companyId, fileHash])
@@ -153,19 +184,20 @@ model Resume {
 }
 
 model Application {
-  id                 String            @id @default(uuid()) @db.Uuid
-  companyId          String            @db.Uuid
-  screeningProjectId String            @db.Uuid
-  candidateId        String?           @db.Uuid
-  resumeId           String            @db.Uuid
-  source             ApplicationSource
-  createdAt          DateTime          @default(now()) @db.Timestamptz(6)
-  updatedAt          DateTime          @updatedAt @db.Timestamptz(6)
-  company            Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  screeningProject   ScreeningProject  @relation(fields: [screeningProjectId, companyId], references: [id, companyId], onDelete: Restrict)
-  candidate          Candidate?        @relation(fields: [candidateId, companyId], references: [id, companyId], onDelete: Restrict)
-  resume             Resume            @relation(fields: [resumeId, companyId], references: [id, companyId], onDelete: Restrict)
-  analysis           ApplicationAnalysis?
+  id                  String               @id @default(uuid()) @db.Uuid
+  companyId           String               @db.Uuid
+  screeningProjectId  String               @db.Uuid
+  candidateId         String?              @db.Uuid
+  resumeId            String               @db.Uuid
+  source              ApplicationSource
+  createdAt           DateTime             @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime             @updatedAt @db.Timestamptz(6)
+  company             Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  screeningProject    ScreeningProject     @relation(fields: [screeningProjectId, companyId], references: [id, companyId], onDelete: Restrict)
+  candidate           Candidate?           @relation(fields: [candidateId, companyId], references: [id, companyId], onDelete: Restrict)
+  resume              Resume               @relation(fields: [resumeId, companyId], references: [id, companyId], onDelete: Restrict)
+  analysis            ApplicationAnalysis?
+  incomingAttachments IncomingAttachment[]
 
   @@unique([screeningProjectId, resumeId])
   @@unique([id, companyId])
@@ -175,24 +207,24 @@ model Application {
 }
 
 model ResumeExtraction {
-  id           String             @id @default(uuid()) @db.Uuid
-  companyId    String             @db.Uuid
-  resumeId     String             @unique @db.Uuid
+  id             String             @id @default(uuid()) @db.Uuid
+  companyId      String             @db.Uuid
+  resumeId       String             @unique @db.Uuid
   structuredData Json?
-  status       AIProcessingStatus @default(PENDING)
-  provider     String
-  model        String
-  promptVersion String
-  generation   Int                @default(0)
-  errorMessage String?
-  processedAt  DateTime?          @db.Timestamptz(6)
-  createdAt    DateTime           @default(now()) @db.Timestamptz(6)
-  updatedAt    DateTime           @updatedAt @db.Timestamptz(6)
-  company      Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  resume       Resume             @relation(fields: [resumeId, companyId], references: [id, companyId], onDelete: Cascade)
+  status         AIProcessingStatus @default(PENDING)
+  provider       String
+  model          String
+  promptVersion  String
+  generation     Int                @default(0)
+  errorMessage   String?
+  processedAt    DateTime?          @db.Timestamptz(6)
+  createdAt      DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime           @updatedAt @db.Timestamptz(6)
+  company        Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  resume         Resume             @relation(fields: [resumeId, companyId], references: [id, companyId], onDelete: Cascade)
 
-  @@index([companyId, status, createdAt])
   @@unique([resumeId, companyId])
+  @@index([companyId, status, createdAt])
 }
 
 model ApplicationAnalysis {
@@ -217,9 +249,9 @@ model ApplicationAnalysis {
   company                Company                   @relation(fields: [companyId], references: [id], onDelete: Restrict)
   application            Application               @relation(fields: [applicationId, companyId], references: [id, companyId], onDelete: Cascade)
 
+  @@unique([applicationId, companyId])
   @@index([companyId, status, createdAt])
   @@index([companyId, requirementsHash])
-  @@unique([applicationId, companyId])
 }
 
 model AIUsage {
@@ -235,4 +267,103 @@ model AIUsage {
   company       Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
   @@index([companyId, createdAt])
+}
+
+model GmailConnection {
+  id                    String                @id @default(uuid()) @db.Uuid
+  companyId             String                @db.Uuid
+  email                 String
+  encryptedAccessToken  String?               @db.Text
+  encryptedRefreshToken String?               @db.Text
+  accessTokenExpiresAt  DateTime?             @db.Timestamptz(6)
+  status                GmailConnectionStatus @default(CONNECTED)
+  syncStatus            GmailSyncStatus       @default(IDLE)
+  syncError             String?
+  historyId             String?
+  initialSyncDays       Int                   @default(7)
+  syncIntervalMinutes   Int                   @default(5)
+  lastSyncAttemptAt     DateTime?             @db.Timestamptz(6)
+  lastSuccessfulSyncAt  DateTime?             @db.Timestamptz(6)
+  syncLockUntil         DateTime?             @db.Timestamptz(6)
+  createdAt             DateTime              @default(now()) @db.Timestamptz(6)
+  updatedAt             DateTime              @updatedAt @db.Timestamptz(6)
+  company               Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  emails                IncomingEmail[]
+  routingRules          ProjectRoutingRule[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, email])
+  @@index([companyId, status])
+  @@index([syncStatus, lastSyncAttemptAt])
+}
+
+model IncomingEmail {
+  id             String               @id @default(uuid()) @db.Uuid
+  companyId      String               @db.Uuid
+  connectionId   String               @db.Uuid
+  gmailMessageId String
+  sender         String
+  subject        String
+  receivedAt     DateTime             @db.Timestamptz(6)
+  labelIds       Json                 @default("[]")
+  gmailHistoryId String?
+  createdAt      DateTime             @default(now()) @db.Timestamptz(6)
+  company        Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  connection     GmailConnection      @relation(fields: [connectionId, companyId], references: [id, companyId], onDelete: Cascade)
+  attachments    IncomingAttachment[]
+
+  @@unique([connectionId, gmailMessageId])
+  @@unique([id, companyId])
+  @@index([companyId, receivedAt])
+}
+
+model IncomingAttachment {
+  id                 String                   @id @default(uuid()) @db.Uuid
+  companyId          String                   @db.Uuid
+  emailId            String                   @db.Uuid
+  gmailPartId        String
+  originalFileName   String
+  mimeType           String
+  fileSize           Int                      @default(0)
+  resumeId           String?                  @db.Uuid
+  projectId          String?                  @db.Uuid
+  applicationId      String?                  @db.Uuid
+  assignmentStatus   IncomingAssignmentStatus @default(PENDING)
+  routingMethod      String?
+  assignmentReason   String?
+  matchedLabelIds    Json                     @default("[]")
+  processingError    String?
+  manuallyAssignedAt DateTime?                @db.Timestamptz(6)
+  createdAt          DateTime                 @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime                 @updatedAt @db.Timestamptz(6)
+  company            Company                  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  email              IncomingEmail            @relation(fields: [emailId, companyId], references: [id, companyId], onDelete: Cascade)
+  resume             Resume?                  @relation(fields: [resumeId, companyId], references: [id, companyId], onDelete: Restrict)
+  project            ScreeningProject?        @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
+  application        Application?             @relation(fields: [applicationId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@unique([emailId, gmailPartId])
+  @@unique([id, companyId])
+  @@index([companyId, assignmentStatus, createdAt])
+  @@index([companyId, projectId, createdAt])
+  @@index([resumeId])
+}
+
+model ProjectRoutingRule {
+  id           String           @id @default(uuid()) @db.Uuid
+  companyId    String           @db.Uuid
+  connectionId String           @db.Uuid
+  projectId    String           @db.Uuid
+  labelId      String
+  labelName    String
+  enabled      Boolean          @default(true)
+  createdAt    DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime         @updatedAt @db.Timestamptz(6)
+  company      Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  connection   GmailConnection  @relation(fields: [connectionId, companyId], references: [id, companyId], onDelete: Cascade)
+  project      ScreeningProject @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@unique([connectionId, labelId, projectId])
+  @@index([companyId, connectionId, enabled])
+  @@index([projectId])
 }

@@ -100,9 +100,12 @@ export async function deleteApplication(applicationId: string) {
     const application = await tx.application.findFirst({ where: { id: applicationId, companyId: member.companyId } });
     if (!application) throw new AccessError(404, "Application not found");
     await tx.$queryRaw`SELECT id FROM "Resume" WHERE id = ${application.resumeId}::uuid FOR UPDATE`;
+    await tx.incomingAttachment.updateMany({ where: { applicationId: application.id, companyId: member.companyId }, data: { applicationId: null, assignmentReason: "Application was removed; the project assignment remains. Assign again to recreate the application." } });
     await tx.application.delete({ where: { id: application.id } });
     const references = await tx.application.count({ where: { resumeId: application.resumeId } });
     if (references > 0) return { fileRemoved: false, storageKey: null };
+    const incomingReferences = await tx.incomingAttachment.count({ where: { resumeId: application.resumeId, companyId: member.companyId } });
+    if (incomingReferences > 0) return { fileRemoved: false, storageKey: null };
     const resume = await tx.resume.delete({ where: { id: application.resumeId } });
     if (resume.candidateId) {
       const remaining = await tx.resume.count({ where: { candidateId: resume.candidateId } });

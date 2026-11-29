@@ -43,7 +43,11 @@ async function extract(resumeId: string, generation: number, finalAttempt: boole
     await db().$transaction(async tx => {
       const updated = await tx.resumeExtraction.updateMany({ where: { id: extraction.id, generation, status: "PROCESSING", updatedAt: extraction.updatedAt, provider: provider.name, promptVersion: AI_PROMPT_VERSION }, data: { structuredData: json(profile), status: "COMPLETED", model: result.model, errorMessage: null, processedAt: new Date() } });
       if (!updated.count) return;
-      const identity = { fullName: profile.fullName, email: contact.email, phone: contact.phone };
+      const identity = {
+        ...(profile.fullName ? { fullName: profile.fullName } : {}),
+        ...(contact.email ? { email: contact.email } : {}),
+        ...(contact.phone ? { phone: contact.phone } : {}),
+      };
       if (Object.values(identity).some(Boolean)) {
         const candidate = resume.candidateId
           ? await tx.candidate.update({ where: { id: resume.candidateId }, data: identity })

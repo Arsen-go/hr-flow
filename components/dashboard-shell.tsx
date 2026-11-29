@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { useState } from "react";
-import { BriefcaseBusiness, ChevronLeft, ChevronRight, CircleUserRound, LayoutDashboard, LogOut, Menu, Plug, Settings, Users, X } from "lucide-react";
+import { BriefcaseBusiness, ChevronLeft, ChevronRight, CircleUserRound, Inbox, LayoutDashboard, LogOut, Menu, Plug, Settings, Users, X } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { Avatar } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
@@ -13,6 +13,7 @@ const navigation = [
   { label: "Overview", href: "/dashboard", icon: LayoutDashboard },
   { label: "Screening projects", href: "/dashboard/projects", icon: BriefcaseBusiness },
   { label: "Candidates", href: "/dashboard/candidates", icon: Users },
+  { label: "Smart Inbox", href: "/dashboard/inbox", icon: Inbox },
   { label: "Integrations", href: "/dashboard/integrations", icon: Plug },
 ];
 const secondary = [

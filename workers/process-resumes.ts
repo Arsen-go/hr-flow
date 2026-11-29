@@ -6,6 +6,8 @@ import { CV_QUEUE_NAME, cvQueue, enqueueResume, type CvJob } from "@/server/queu
 import { resumeStorage } from "@/server/storage/storage";
 import { extractResumeText } from "@/server/services/text-extraction.service";
 import { startAiWorker } from "./process-ai";
+import { startGmailWorker } from "./process-gmail";
+import { queueApplicationAnalysisForCompany } from "@/server/services/analysis.service";
 
 function concurrency() {
   const value = Number(process.env.CV_WORKER_CONCURRENCY ?? 2);
@@ -25,7 +27,12 @@ async function processResume(resumeId: string, attempt: number, attempts: number
   try {
     const bytes = await resumeStorage.read(claimed.storageKey);
     const extractedText = await extractResumeText(bytes, claimed.mimeType);
-    await db().resume.updateMany({ where: { id: claimed.id, processingStatus: "PROCESSING", updatedAt: claimed.updatedAt }, data: { extractedText, processingStatus: "COMPLETED", processingError: null, processedAt: new Date() } });
+    const completed = await db().resume.updateMany({ where: { id: claimed.id, processingStatus: "PROCESSING", updatedAt: claimed.updatedAt }, data: { extractedText, processingStatus: "COMPLETED", processingError: null, processedAt: new Date() } });
+    if (completed.count) {
+      const incoming = await db().incomingAttachment.findMany({ where: { companyId: claimed.companyId, resumeId: claimed.id, applicationId: { not: null }, assignmentStatus: { in: ["AUTO_ASSIGNED", "MANUALLY_ASSIGNED"] } }, select: { applicationId: true } });
+      const company = await db().company.findUnique({ where: { id: claimed.companyId }, select: { autoAnalyzeIncoming: true } });
+      if (company?.autoAnalyzeIncoming) for (const item of incoming) if (item.applicationId) await queueApplicationAnalysisForCompany(item.applicationId, claimed.companyId).catch(() => {});
+    }
   } catch (error) {
     const finalAttempt = attempt >= attempts;
     await db().resume.updateMany({ where: { id: claimed.id, processingStatus: "PROCESSING", updatedAt: claimed.updatedAt }, data: { processingStatus: finalAttempt ? "FAILED" : "PENDING", processingError: finalAttempt ? safeError(error) : null } });
@@ -66,12 +73,14 @@ async function main() {
   });
   await worker.waitUntilReady();
   const stopAiWorker = await startAiWorker(connection);
+  const stopGmailWorker = await startGmailWorker(connection);
   await recoverPending();
   const timer = setInterval(() => { void recoverPending().catch(() => console.error("CV queue recovery failed")); }, 30000);
   console.log(`CV worker ready (concurrency ${concurrency()})`);
   async function shutdown() {
     clearInterval(timer);
     await stopAiWorker();
+    await stopGmailWorker();
     await worker.close();
     await cvQueue().close();
     await connection.quit();

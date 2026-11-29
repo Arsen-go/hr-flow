@@ -82,6 +82,12 @@ export async function analyzeApplication(id: string) {
   return initiateOne(id, member.companyId, providerDetails(member.company));
 }
 
+export async function queueApplicationAnalysisForCompany(id: string, companyId: string) {
+  const company = await db().company.findUnique({ where: { id: companyId }, select: { aiExternalEnabled: true } });
+  if (!company) throw new AccessError(404, "Company not found");
+  return initiateOne(id, companyId, providerDetails(company));
+}
+
 export async function reprocessResume(resumeId: string) {
   const member = await requireMembership();
   const application = await db().application.findFirst({ where: { companyId: member.companyId, resumeId }, select: { id: true } });
